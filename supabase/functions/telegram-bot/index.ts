@@ -12,6 +12,11 @@
 //    ismida "<" bo'lgan foydalanuvchining cheki adminga umuman yetib bormasdi.
 //  * Chek rasmlari yopiq bucket'da; adminga Telegram file_id orqali yuboriladi.
 //  * Narxlar `plans` jadvalidan (sayt va admin panel bilan bir xil manba).
+//  * ✅/❌ faqat TELEGRAM_ADMIN_USER_IDS dagi Telegram foydalanuvchilaridan va faqat admin chatida qabul qilinadi
+//    (avval cq.from.id === TELEGRAM_ADMIN_CHAT_ID solishtirilardi — admin chati guruh bo'lsa tugmalar ishlamasdi).
+//  * Bot email saytda ro'yxatdan o'tganini OSHKOR QILMAYDI (emaillarni "terib ko'rish"ga qarshi): hisob
+//    topilmasa ham chek qabul qilinadi, admin xabarida ⚠️ belgisi chiqadi; tasdiqlashda email qayta qidiriladi.
+//  * Bir chatdan 24 soatda ko'pi bilan PENDING_PER_DAY ta ko'rib chiqilmagan chek (adminni spamdan himoya).
 
 import { adminClient } from "../_shared/supabase.ts";
 import { escapeHtml } from "../_shared/html.ts";
@@ -23,10 +28,17 @@ const ALLOW_NO_SECRET = Deno.env.get("TELEGRAM_ALLOW_NO_SECRET") === "1";
 const CARD_NUMBER = Deno.env.get("TELEGRAM_CARD_NUMBER") || "8600 XXXX XXXX XXXX";
 const CARD_HOLDER = Deno.env.get("TELEGRAM_CARD_HOLDER") || "ISM FAMILIYA";
 const ADMIN_CHAT_ID = Deno.env.get("TELEGRAM_ADMIN_CHAT_ID");
+// Tasdiqlash huquqi bor Telegram foydalanuvchi ID'lari (vergul bilan). Berilmasa va admin chati shaxsiy
+// chat bo'lsa (musbat ID = foydalanuvchi ID) — o'sha ishlatiladi.
+const ADMIN_USER_IDS = new Set(
+  (Deno.env.get("TELEGRAM_ADMIN_USER_IDS") ?? (Number(ADMIN_CHAT_ID) > 0 ? ADMIN_CHAT_ID! : ""))
+    .split(",").map((s) => s.trim()).filter((s) => /^\d+$/.test(s)),
+);
 const SITE_URL = (Deno.env.get("SITE_URL") ?? "https://smartavto.uz").replace(/\/$/, "");
 const TG_API = `https://api.telegram.org/bot${BOT_TOKEN}`;
 
 const EMAIL_ATTEMPTS_PER_HOUR = 8;
+const PENDING_PER_DAY = 3;
 const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -115,7 +127,8 @@ function originalCaption(msg: { caption?: string } | undefined) {
 
 // ── Admin: tasdiqlash / rad etish ────────────────────────────────────
 async function handleAdminDecision(cq: TgCallback, data: string) {
-  const isAdmin = ADMIN_CHAT_ID && String(cq.from.id) === String(ADMIN_CHAT_ID);
+  const isAdmin = ADMIN_USER_IDS.has(String(cq.from.id))
+    && !!ADMIN_CHAT_ID && String(cq.message?.chat?.id) === String(ADMIN_CHAT_ID);
   if (!isAdmin) {
     await answerCallback(cq.id, "Faqat admin uchun", true);
     return;
@@ -159,11 +172,17 @@ async function handleAdminDecision(cq: TgCallback, data: string) {
     return;
   }
 
-  if (!chek.user_id) {
-    await answerCallback(cq.id, "Foydalanuvchi topilmadi — admin paneldan qo'lda bog'lang.", true);
+  // Chek kelganda hisob topilmagan bo'lsa — foydalanuvchi keyin ro'yxatdan o'tgan bo'lishi mumkin
+  let userId: string | null = chek.user_id;
+  if (!userId && chek.email) {
+    const { data: p } = await sb.from("profiles").select("id").eq("email", String(chek.email).toLowerCase()).maybeSingle();
+    userId = p?.id ?? null;
+  }
+  if (!userId) {
+    await answerCallback(cq.id, "Bu email bilan hisob topilmadi — admin paneldan qo'lda bog'lang yoki rad eting.", true);
     return;
   }
-  const { data: res, error } = await sb.rpc("grant_premium", { p_user: chek.user_id, p_days: chek.tariff_days, p_chek: chekId });
+  const { data: res, error } = await sb.rpc("grant_premium", { p_user: userId, p_days: chek.tariff_days, p_chek: chekId });
   if (error || !res?.ok) {
     const reason = error?.message ?? res?.error ?? "noma'lum";
     await answerCallback(cq.id, reason === "already_processed" ? "Allaqachon tasdiqlangan" : `Xatolik: ${reason}`, true);
@@ -183,7 +202,7 @@ async function handleAdminDecision(cq: TgCallback, data: string) {
   }
   await editCaption(adminChat, msgId,
     `${originalCaption(cq.message)}\n\n✅ <b>TASDIQLANDI</b> — premium ${fmtDate(res.end_date)} gacha`);
-  await sb.from("audit_log").insert({ action: "telegram_approve_chek", details: { chekId, user_id: chek.user_id, days: chek.tariff_days, admin_chat: cq.from.id } });
+  await sb.from("audit_log").insert({ action: "telegram_approve_chek", details: { chekId, user_id: userId, days: chek.tariff_days, admin_chat: cq.from.id } });
 }
 
 // ── Asosiy webhook ───────────────────────────────────────────────────
@@ -357,18 +376,13 @@ Deno.serve(async (req) => {
           await sendMessage(chatId, "⚠️ Juda ko'p urinish. Iltimos, bir soatdan keyin qayta urinib ko'ring.");
           return new Response("ok");
         }
-        await saveSession({ chat_id: chatId, email_attempts: attempts + 1, email_window: fresh ? new Date().toISOString() : session.email_window });
-
-        const { data: profile } = await sb.from("profiles").select("id").eq("email", email).maybeSingle();
-        if (!profile) {
-          await sendMessage(chatId,
-            `⚠️ Bu email (<code>${escapeHtml(email)}</code>) bilan ro'yxatdan o'tilgan hisob topilmadi.\n\n` +
-            `Avval saytda ro'yxatdan o'ting:\n👉 ${SITE_URL}/auth\n\nKeyin hisobingiz emailini shu yerga qaytadan yuboring 👇`);
-          return new Response("ok");
-        }
-        await saveSession({ ...session, step: "awaiting_receipt", site_email: email, email_attempts: attempts + 1 });
+        const emailWindow = fresh ? new Date().toISOString() : session.email_window;
+        // Hisob bor-yo'qligi foydalanuvchiga aytilmaydi — tekshiruv admin tomonida (chek xabarida)
+        await saveSession({ ...session, step: "awaiting_receipt", site_email: email, email_attempts: attempts + 1, email_window: emailWindow });
         await sendMessage(chatId,
-          `Rahmat! Endi to'lov chekingizning (bank ilovasidan) <b>skrinshotini rasm shaklida</b> yuboring 📷\n\n` +
+          `Rahmat! Email: <code>${escapeHtml(email)}</code>\n` +
+          `<i>Diqqat: Premium aynan shu email bilan saytda ro'yxatdan o'tgan hisobga beriladi. Email xato bo'lsa — /start.</i>\n\n` +
+          `Endi to'lov chekingizning (bank ilovasidan) <b>skrinshotini rasm shaklida</b> yuboring 📷\n\n` +
           `⚠️ <i>Soxta yoki tahrirlangan chek yubormang — bunday urinishlar darhol aniqlanadi va tasdiqdan o'tmaydi.</i>`);
         return new Response("ok");
       }
@@ -390,6 +404,17 @@ Deno.serve(async (req) => {
         const fileId: string = best.file_id;
         if (best.file_size && best.file_size > MAX_RECEIPT_BYTES) {
           await sendMessage(chatId, "Rasm juda katta. Iltimos, oddiy skrinshot yuboring.");
+          return new Response("ok");
+        }
+
+        // Adminni spamdan himoya: 24 soatda ko'rib chiqilmagan cheklar soni cheklangan
+        const { count: pendingCount } = await sb.from("chek")
+          .select("id", { count: "exact", head: true })
+          .eq("telegram_chat_id", chatId).eq("status", "pending")
+          .gte("created_at", new Date(Date.now() - 86_400_000).toISOString());
+        if ((pendingCount ?? 0) >= PENDING_PER_DAY) {
+          await saveSession({ ...session, step: "awaiting_admin_review" });
+          await sendMessage(chatId, "⏳ Sizda hali ko'rib chiqilmagan cheklar bor. Admin javobini kuting — natija shu yerga keladi.");
           return new Response("ok");
         }
 

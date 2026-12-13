@@ -58,7 +58,7 @@ function imageFor(kind: string, raw: RawQuestion): string | undefined {
     // variantlar: rasmlar .webp; mavzuli fayllarda media_url o'z nomi bilan
     return "/images/" + (kind === "v" ? (p.endsWith(".webp") ? p : p.replace(/\.[^.]+$/, "") + ".webp") : p);
   }
-  if (raw?.media?.exist && raw.media.name) return `/images/${raw.media.name}.png`;
+  if (raw?.media?.exist && raw.media.name) return `/images/${raw.media.name}.webp`; // scripts/convert-images.mjs
   if (raw?.image) return `/images/${raw.image}`;
   return undefined;
 }

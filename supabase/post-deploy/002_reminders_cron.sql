@@ -4,7 +4,9 @@
 -- Avval: 20260807000000_daily_reminders.sql qo'llangan, send-reminders funksiyasi deploy qilingan
 -- va REMINDER_CRON_SECRET secret'i o'rnatilgan bo'lishi kerak.
 --
--- !!! Pastdagi <SIZNING_SIRINGIZ> ni REMINDER_CRON_SECRET bilan AYNAN BIR XIL qiymatga almashtiring.
+-- !!! Pastdagi qiymatni almashtiring:
+--   <SIZNING_SIRINGIZ>   — REMINDER_CRON_SECRET bilan AYNAN BIR XIL qiymat
+-- Production ref: gbgxfmnfncpigubqnjvd (supabase/config.toml bilan bir xil).
 -- Idempotent: qayta ishga tushirsangiz eski jadval yozuvi yangilanadi.
 
 CREATE EXTENSION IF NOT EXISTS pg_cron;

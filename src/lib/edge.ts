@@ -2,7 +2,7 @@
 // Qurilma ro'yxatdan chiqarilgan bo'lsa (boshqa qurilmadan "chiqarilgan") — hodisa yuboriladi,
 // AuthContext foydalanuvchini tizimdan chiqaradi.
 import { supabase } from "@/integrations/supabase/client";
-import { getDeviceId, registerDevice } from "./device";
+import { getDeviceId, registerDevice, sessionIdOf } from "./device";
 
 export class EdgeError extends Error {
   constructor(public code: string, public status: number) {
@@ -21,7 +21,7 @@ async function rawCall(name: string, body: unknown): Promise<{ status: number; d
       "Content-Type": "application/json",
       Authorization: `Bearer ${session.access_token}`,
       apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? "",
-      "x-device-id": getDeviceId(),
+      "x-device-id": getDeviceId(sessionIdOf(session.access_token)),
     },
     body: JSON.stringify(body),
   });

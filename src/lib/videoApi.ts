@@ -18,6 +18,7 @@ export function videoErrorMessage(e: unknown): string {
     case "premium_required": return "Video darslar faqat Premium foydalanuvchilar uchun.";
     case "not_authenticated": return "Videoni ko'rish uchun tizimga kiring.";
     case "device_revoked": return "Bu qurilma hisobdan chiqarilgan. Qaytadan kiring.";
+    case "rate_limited": return "Juda ko'p video ochildi. Birozdan keyin qayta urinib ko'ring.";
     case "not_configured": return "Video xizmati vaqtincha sozlanmoqda. Birozdan keyin urinib ko'ring.";
     default: return "Videoni yuklab bo'lmadi. Internetni tekshirib, qayta urinib ko'ring.";
   }

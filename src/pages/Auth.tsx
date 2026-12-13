@@ -1,9 +1,10 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { Crown, LogIn, UserPlus, Eye, EyeOff, AlertCircle, CheckCircle2, Mail, Lock, User, Shield, Zap, Star } from "lucide-react";
 import { SEO } from "@/components/SEO";
 import logoImg from "@/assets/logo.png";
+import { Turnstile, turnstileEnabled, type TurnstileHandle } from "@/components/Turnstile";
 
 const Auth = () => {
   const [mode,       setMode]       = useState<"login" | "signup">("login");
@@ -15,6 +16,8 @@ const Auth = () => {
   const [error,      setError]      = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [signupDone, setSignupDone] = useState(false);
+  const [captcha,    setCaptcha]    = useState<string | null>(null);
+  const captchaRef = useRef<TurnstileHandle>(null);
 
   const { user, isLoading, signIn, signUp } = useAuth();
   const navigate = useNavigate();
@@ -38,16 +41,22 @@ const Auth = () => {
     if (!email.trim())       { setError("Email kiriting"); return; }
     if (!password.trim())    { setError("Parol kiriting"); return; }
     if (password.length < 6) { setError("Parol kamida 6 ta belgi bo'lishi kerak"); return; }
+    if (turnstileEnabled && !captcha) { setError("Iltimos, tekshiruvdan o'ting"); return; }
+    // Turnstile tokeni bir martalik — har urinishdan keyin yangisi olinadi
+    const token = captcha ?? undefined;
+    captchaRef.current?.reset();
 
     if (mode === "signup") {
       if (!fullName.trim())        { setError("Ismingizni kiriting"); return; }
       if (password !== confirmPw)  { setError("Parollar mos kelmadi"); return; }
 
       setSubmitting(true);
-      const { error: signUpError, autoLoggedIn } = await signUp(email.trim(), password, undefined, fullName.trim());
+      const { error: signUpError, autoLoggedIn } = await signUp(email.trim(), password, undefined, fullName.trim(), token);
       if (signUpError) {
         if (signUpError.message.includes("already registered") || signUpError.message.includes("already exists")) {
           setError("Bu email bilan hisob allaqachon mavjud. Kirish tabiga o'ting.");
+        } else if (/captcha/i.test(signUpError.message)) {
+          setError("Tekshiruvdan o'tilmadi. Qayta urinib ko'ring.");
         } else {
           setError(signUpError.message);
         }
@@ -68,10 +77,11 @@ const Auth = () => {
     }
 
     setSubmitting(true);
-    const { error: signInError } = await signIn(email.trim(), password);
+    const { error: signInError } = await signIn(email.trim(), password, token);
     if (signInError) {
       if (signInError.message.includes("Invalid login credentials")) setError("Email yoki parol noto'g'ri");
       else if (signInError.message.includes("Email not confirmed"))  setError("Email tasdiqlanmagan");
+      else if (/captcha/i.test(signInError.message))                 setError("Tekshiruvdan o'tilmadi. Qayta urinib ko'ring.");
       else setError(signInError.message);
       setSubmitting(false);
       return;
@@ -294,6 +304,8 @@ const Auth = () => {
                     </div>
                   </div>
                 )}
+
+                <Turnstile ref={captchaRef} onToken={setCaptcha} className="flex justify-center" />
 
                 {/* Submit */}
                 <button

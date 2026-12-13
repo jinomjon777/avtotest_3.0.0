@@ -213,15 +213,14 @@ DO $$ DECLARE r jsonb; BEGIN
 END $$;
 RESET ROLE;
 
--- ====== 12. Mavjud verify_and_save_test_result tekshiruvlari saqlanadi ======
+-- ====== 12. Eski sessiya tizimi o'chirilgan (3.2.0): sessiya ID e'tiborsiz, validatsiya saqlanadi ======
 SELECT set_config('request.jwt.claim.sub', :A, false);
 SET ROLE authenticated;
-DO $$ DECLARE r jsonb; n0 int; n1 int; BEGIN
-  SELECT count(*) INTO n0 FROM public.user_answers;
-  r := public.submit_test(gen_random_uuid(), 0, 1, 1, 10, jsonb_build_array(jsonb_build_object('question_key','7777777777777777','is_correct',true)));
-  RAISE NOTICE 'noma''lum sessiya natijasi: %', r;
-  SELECT count(*) INTO n1 FROM public.user_answers;
-  PERFORM public.__t('noma''lum sessiya: rad etildi va javoblar yozilmadi', NOT coalesce((r->>'ok')::boolean,false) AND n0 = n1);
+DO $$ DECLARE r jsonb; BEGIN
+  r := public.submit_test(gen_random_uuid(), 0, 2, 1, 10, '[]'::jsonb);
+  PERFORM public.__t('sessiya ID bilan ham noto''g''ri natija rad etiladi', r->>'error' = 'invalid_input');
+  r := public.submit_test(gen_random_uuid(), 0, 1, 1, 10, jsonb_build_array(jsonb_build_object('question_key','7777777777777777','is_correct',false)));
+  PERFORM public.__t('sessiya ID bilan ham ball/javob mosligi tekshiriladi', r->>'error' = 'score_mismatch');
 END $$;
 RESET ROLE;
 

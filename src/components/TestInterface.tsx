@@ -225,7 +225,7 @@ export const TestInterface = ({ onExit, variant, sessionId = null, isPremiumSess
             throw new Error(t("test.noQuestionsFound"));
           }
           const resolveImage = (obj: { media?: { exist?: boolean; name?: string }; photo?: string | null; image?: string | null }) => {
-            if (obj?.media?.exist && obj.media.name) return `/images/${obj.media.name}.png`;
+            if (obj?.media?.exist && obj.media.name) return `/images/${obj.media.name}.webp`; // scripts/convert-images.mjs
             if (obj?.photo) return `/images/${obj.photo}`;
             if (obj?.image) return `/images/${obj.image}`;
             return undefined;

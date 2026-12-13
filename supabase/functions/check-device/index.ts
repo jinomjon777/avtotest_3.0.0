@@ -2,21 +2,30 @@
 //
 //   register_device {device_id, device_info} — kirishda va har sessiya tiklanganda (Google ham).
 //                     Limit to'lgan bo'lsa 409 DEVICE_LIMIT_EXCEEDED + faol qurilmalar ro'yxati.
+//                     device_id boshqa Auth sessiyasiga bog'langan bo'lsa 409 DEVICE_SESSION_MISMATCH
+//                     (brauzer yangi device_id yaratib qayta urinadi — u yangi qurilma hisoblanadi).
 //   list_devices                             — faol qurilmalar (joriysi belgilangan).
 //   remove_device   {device_id}              — shu qurilmadan chiqish.
 //   revoke_device   {target_device_id}       — boshqa qurilmani chiqarish (haftasiga ko'pi bilan 3 marta:
 //                                              hisobni navbatma-navbat "ulashish"ning oldini oladi).
 //
 // Cheklov haqiqatan server tomonida: premium kontent (get-questions, get-video-url) faqat
-// ro'yxatdagi qurilmaga beriladi. STALE_DAYS kun ko'rinmagan qurilma avtomatik bo'shaydi.
+// ro'yxatdagi va shu Auth sessiyasiga bog'langan qurilmaga beriladi (_shared/device.ts).
+// STALE_DAYS kun ko'rinmagan qurilma avtomatik bo'shaydi.
 
 import { jsonResponse, preflight } from "../_shared/cors.ts";
-import { adminClient, getUser } from "../_shared/supabase.ts";
+import { adminClient, getAuth } from "../_shared/supabase.ts";
 import { isValidDeviceId, MAX_DEVICES, STALE_DAYS } from "../_shared/device.ts";
 
 const MAX_REVOKES_PER_WEEK = 3;
 
-type DeviceRow = { device_id: string; device_info: string | null; last_seen: string; created_at: string };
+type DeviceRow = {
+  device_id: string;
+  device_info: string | null;
+  last_seen: string;
+  created_at: string;
+  auth_session_id: string | null;
+};
 
 Deno.serve(async (req) => {
   const pf = preflight(req);
@@ -24,8 +33,9 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return jsonResponse(req, { error: "method_not_allowed" }, 405);
 
   try {
-    const user = await getUser(req);
-    if (!user) return jsonResponse(req, { error: "not_authenticated" }, 401);
+    const auth = await getAuth(req);
+    if (!auth) return jsonResponse(req, { error: "not_authenticated" }, 401);
+    const { user, sessionId } = auth;
     const sb = adminClient();
 
     let body: Record<string, unknown>;
@@ -40,20 +50,25 @@ Deno.serve(async (req) => {
 
     const listDevices = async (): Promise<DeviceRow[]> => {
       const { data, error } = await sb.from("user_sessions")
-        .select("device_id, device_info, last_seen, created_at")
+        .select("device_id, device_info, last_seen, created_at, auth_session_id")
         .eq("user_id", user.id)
         .order("last_seen", { ascending: false });
       if (error) throw error;
       return (data ?? []) as DeviceRow[];
     };
+    // auth_session_id brauzerga berilmaydi
     const publicList = (rows: DeviceRow[], current: unknown) =>
-      rows.map((r) => ({ ...r, current: r.device_id === current }));
+      rows.map(({ auth_session_id: _s, ...r }) => ({ ...r, current: r.device_id === current }));
 
     if (action === "register_device") {
       if (!isValidDeviceId(deviceId)) return jsonResponse(req, { error: "bad_device_id" }, 400);
       const rows = await listDevices();
-      const known = rows.some((r) => r.device_id === deviceId);
-      if (!known && rows.length >= MAX_DEVICES) {
+      const row = rows.find((r) => r.device_id === deviceId);
+
+      if (row && row.auth_session_id && sessionId && row.auth_session_id !== sessionId) {
+        return jsonResponse(req, { error: "device_session_mismatch", code: "DEVICE_SESSION_MISMATCH" }, 409);
+      }
+      if (!row && rows.length >= MAX_DEVICES) {
         return jsonResponse(req, {
           error: `Bu hisob allaqachon ${MAX_DEVICES} ta qurilmada ochiq.`,
           code: "DEVICE_LIMIT_EXCEEDED",
@@ -65,6 +80,7 @@ Deno.serve(async (req) => {
         user_id: user.id,
         device_id: deviceId,
         device_info: info,
+        auth_session_id: sessionId,
         last_seen: new Date().toISOString(),
       }, { onConflict: "user_id,device_id" });
       if (error) throw error;
@@ -77,7 +93,10 @@ Deno.serve(async (req) => {
 
     if (action === "remove_device") {
       if (!isValidDeviceId(deviceId)) return jsonResponse(req, { error: "bad_device_id" }, 400);
-      const { error } = await sb.from("user_sessions").delete().eq("user_id", user.id).eq("device_id", deviceId);
+      let q = sb.from("user_sessions").delete().eq("user_id", user.id).eq("device_id", deviceId);
+      // Faqat o'z sessiyasiga bog'langan (yoki hali bog'lanmagan) qurilmani o'chira oladi
+      if (sessionId) q = q.or(`auth_session_id.is.null,auth_session_id.eq.${sessionId}`);
+      const { error } = await q;
       if (error) throw error;
       return jsonResponse(req, { success: true });
     }
@@ -99,7 +118,7 @@ Deno.serve(async (req) => {
         }, 429);
       }
       const { data: del, error } = await sb.from("user_sessions").delete()
-        .eq("user_id", user.id).eq("device_id", target).select("device_id");
+        .eq("user_id", user.id).eq("device_id", target).select("device_id, auth_session_id");
       if (error) throw error;
       if (del && del.length > 0) {
         await sb.from("device_removals").insert({ user_id: user.id, device_id: target });

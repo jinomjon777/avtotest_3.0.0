@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAccessState } from './useAccessState';
-import { toast } from 'sonner';
+import { toast } from '@/hooks/use-toast';
 
 /**
  * Route guard backed by get_user_access_state() RPC.
@@ -39,9 +39,9 @@ export const useProAccess = (redirectPath: string = '/pro', allowTrial: boolean 
 
     if (!allowed) {
       if (state === 'expired_trial' || state === 'expired_pro') {
-        toast.error('Muddati tugagan. PREMIUM obunani yangilang.');
+        toast({ title: 'Muddati tugagan. PREMIUM obunani yangilang.', variant: 'destructive' });
       } else {
-        toast.error("Bu bo'limga kirish uchun PREMIUM obuna talab qilinadi.");
+        toast({ title: "Bu bo'limga kirish uchun PREMIUM obuna talab qilinadi.", variant: 'destructive' });
       }
       navigate(redirectPath);
     }

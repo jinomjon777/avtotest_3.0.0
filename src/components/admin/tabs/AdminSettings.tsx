@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { errorMessage } from "@/lib/utils";
 import { adminApi } from "@/lib/adminApi";
 import { supabase } from "@/integrations/supabase/client";
+import { verifyTotp } from "@/lib/mfa";
 import {
   User, Lock, CreditCard, Activity, Archive, Plus, Trash2,
   RefreshCw, Save, Database, ShieldCheck, Crown,
@@ -34,7 +35,7 @@ function ProfilTab() {
   const [email, setEmail] = useState("");
   const [userId, setUserId] = useState("");
   const [createdAt, setCreatedAt] = useState("");
-  const [oldPass, setOldPass] = useState("");
+  const [totp, setTotp] = useState("");
   const [newPass, setNewPass] = useState("");
   const [confirmPass, setConfirmPass] = useState("");
   const [saving, setSaving] = useState(false);
@@ -52,13 +53,15 @@ function ProfilTab() {
 
   const changePassword = async () => {
     setMsg(null);
-    if (newPass.length < 10) return setMsg({ type: "err", text: "Yangi parol kamida 10 belgi bo'lishi kerak" });
+    if (newPass.length < 12) return setMsg({ type: "err", text: "Yangi parol kamida 12 belgi bo'lishi kerak" });
     if (newPass !== confirmPass) return setMsg({ type: "err", text: "Parollar mos kelmadi" });
     setSaving(true);
     try {
+      // Server so'nggi 15 daqiqada kiritilgan TOTP kodini talab qiladi (o'g'irlangan sessiyaga qarshi)
+      await verifyTotp(totp);
       await adminApi("change_admin_password", { newPassword: newPass });
       setMsg({ type: "ok", text: "✓ Parol muvaffaqiyatli o'zgartirildi" });
-      setOldPass(""); setNewPass(""); setConfirmPass("");
+      setTotp(""); setNewPass(""); setConfirmPass("");
     } catch (e) {
       setMsg({ type: "err", text: errorMessage(e) });
     } finally {
@@ -96,10 +99,10 @@ function ProfilTab() {
             <div style={{ fontSize: 12, color: C.muted }}>Kuchli parol ishlating</div>
           </div>
         </div>
-        <label style={lbl}>Joriy parol</label>
-        <input type="password" value={oldPass} onChange={e => setOldPass(e.target.value)} style={{ ...inp, marginBottom: 12 }} />
+        <label style={lbl}>Autentifikator kodi (6 raqam)</label>
+        <input inputMode="numeric" autoComplete="one-time-code" maxLength={7} placeholder="123 456" value={totp} onChange={e => setTotp(e.target.value.replace(/[^\d ]/g, ""))} style={{ ...inp, marginBottom: 12 }} />
         <label style={lbl}>Yangi parol</label>
-        <input type="password" placeholder="Kamida 6 ta belgi" value={newPass} onChange={e => setNewPass(e.target.value)} style={{ ...inp, marginBottom: 12 }} />
+        <input type="password" autoComplete="new-password" placeholder="Kamida 12 ta belgi" value={newPass} onChange={e => setNewPass(e.target.value)} style={{ ...inp, marginBottom: 12 }} />
         <label style={lbl}>Tasdiqlash</label>
         <input type="password" placeholder="Parolni qayta kiriting" value={confirmPass} onChange={e => setConfirmPass(e.target.value)} style={{ ...inp, marginBottom: 14 }} />
         {msg && (
@@ -120,7 +123,7 @@ function ProfilTab() {
           </div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 12, padding: "8px 12px", background: "#F0FDF4", border: "1px solid #BBF7D0", borderRadius: 10, fontSize: 13, color: C.green }}>
-          <ShieldCheck size={14} /> Edge Function orqali JWT/role tekshiruvi yoqilgan
+          <ShieldCheck size={14} /> Edge Function orqali JWT, rol va MFA (aal2) tekshiruvi yoqilgan
         </div>
       </div>
     </div>

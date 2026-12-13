@@ -117,7 +117,6 @@ export type Database = {
           contact_method: string | null
           created_at: string
           id: string
-          is_read: boolean
           message: string
           name: string
           phone: string | null
@@ -129,7 +128,6 @@ export type Database = {
           contact_method?: string | null
           created_at?: string
           id?: string
-          is_read?: boolean
           message: string
           name: string
           phone?: string | null
@@ -141,7 +139,6 @@ export type Database = {
           contact_method?: string | null
           created_at?: string
           id?: string
-          is_read?: boolean
           message?: string
           name?: string
           phone?: string | null
@@ -651,6 +648,7 @@ export type Database = {
       }
       user_sessions: {
         Row: {
+          auth_session_id: string | null
           created_at: string
           device_id: string
           device_info: string | null
@@ -659,6 +657,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          auth_session_id?: string | null
           created_at?: string
           device_id: string
           device_info?: string | null
@@ -667,6 +666,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          auth_session_id?: string | null
           created_at?: string
           device_id?: string
           device_info?: string | null
@@ -681,6 +681,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      am_i_admin_candidate: {
+        Args: never
+        Returns: boolean
+      }
       claim_free_session: {
         Args: {
           p_kind: string
@@ -764,14 +768,6 @@ export type Database = {
         }
         Returns: Json
       }
-      start_test_session: {
-        Args: {
-          p_variant: number
-          p_question_source: string
-          p_is_premium: boolean
-        }
-        Returns: Json
-      }
       submit_test: {
         Args: {
           p_session_id: string
@@ -797,16 +793,6 @@ export type Database = {
       }
       unlink_telegram: {
         Args: never
-        Returns: Json
-      }
-      verify_and_save_test_result: {
-        Args: {
-          p_session_id: string
-          p_variant: number
-          p_correct_answers: number
-          p_total_questions: number
-          p_time_taken_seconds: number
-        }
         Returns: Json
       }
     }

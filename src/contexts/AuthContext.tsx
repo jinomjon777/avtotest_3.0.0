@@ -31,8 +31,8 @@ interface AuthContextType {
   isLoading: boolean;
   profileLoading: boolean;
   deviceLimit: DeviceLimitState | null;
-  signUp: (email: string, password: string, username?: string, fullName?: string) => Promise<{ error: Error | null; autoLoggedIn?: boolean }>;
-  signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
+  signUp: (email: string, password: string, username?: string, fullName?: string, captchaToken?: string) => Promise<{ error: Error | null; autoLoggedIn?: boolean }>;
+  signIn: (email: string, password: string, captchaToken?: string) => Promise<{ error: Error | null }>;
   signInWithGoogle: () => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
@@ -155,7 +155,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         description: "Bu qurilma hisobdan chiqarildi. Davom etish uchun qaytadan kiring.",
         variant: "destructive",
       });
-      void supabase.auth.signOut();
+      // scope:'local' — faqat SHU brauzer sessiyasi. Standart 'global' foydalanuvchining BARCHA
+      // sessiyalarini bekor qilardi: chiqarilgan qurilma uni chiqargan qurilmani ham chiqarib yuborardi.
+      void supabase.auth.signOut({ scope: 'local' });
     };
     window.addEventListener(DEVICE_REVOKED_EVENT, onRevoked);
     return () => window.removeEventListener(DEVICE_REVOKED_EVENT, onRevoked);
@@ -166,6 +168,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     password: string,
     username?: string,
     fullName?: string,
+    captchaToken?: string,
   ): Promise<{ error: Error | null; autoLoggedIn?: boolean }> => {
     try {
       const { data, error } = await supabase.auth.signUp({
@@ -174,6 +177,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         options: {
           emailRedirectTo: `${window.location.origin}/auth/callback`,
           data: { username: username || null, full_name: fullName || null },
+          // Supabase → Authentication → Attack Protection → CAPTCHA (Turnstile) yoqilgan bo'lsa majburiy
+          captchaToken,
         },
       });
       if (error) return { error };
@@ -186,9 +191,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     }
   }, []);
 
-  const signIn = useCallback(async (email: string, password: string): Promise<{ error: Error | null }> => {
+  const signIn = useCallback(async (email: string, password: string, captchaToken?: string): Promise<{ error: Error | null }> => {
     try {
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      const { error } = await supabase.auth.signInWithPassword({ email, password, options: { captchaToken } });
       return { error: error ?? null };
     } catch (err) {
       return { error: err as Error };
@@ -210,7 +215,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const signOut = useCallback(async () => {
     try {
       await removeCurrentDevice();
-      await supabase.auth.signOut();
+      // Faqat shu qurilmadan chiqish (boshqa qurilmalardagi sessiyalar saqlanadi)
+      await supabase.auth.signOut({ scope: 'local' });
     } catch (err) {
       console.error('Sign out error:', err);
     }

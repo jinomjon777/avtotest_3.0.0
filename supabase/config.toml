@@ -1,4 +1,5 @@
-project_id = "lvdndseuobzbgzrarygu"
+# Production loyiha ID'si. post-deploy/002_reminders_cron.sql va GitHub SUPABASE_PROJECT_REF ham AYNAN shu bo'lsin.
+project_id = "gbgxfmnfncpigubqnjvd"
 
 # Telegram webhook JWT yubormaydi — himoya X-Telegram-Bot-Api-Secret-Token orqali (funksiya ichida).
 [functions.telegram-bot]
@@ -6,4 +7,8 @@ verify_jwt = false
 
 # pg_cron chaqiradi (JWT'siz) — himoya x-cron-secret orqali; "test" amali JWT'ni o'zi tekshiradi.
 [functions.send-reminders]
+verify_jwt = false
+
+# Aloqa formasi mehmonlardan ham keladi — himoya Turnstile + IP limiti orqali (funksiya ichida).
+[functions.contact]
 verify_jwt = false

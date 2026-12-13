@@ -1,12 +1,16 @@
 // Supabase Edge Function (Deno): admin panel amallari.
-// Har so'rovda: haqiqiy Supabase Auth JWT + has_role(admin). Barcha amallar audit_log'ga yoziladi.
+// Har so'rovda: haqiqiy Supabase Auth JWT + MFA (aal2) + has_role(admin). Barcha amallar audit_log'ga yoziladi.
+// Parolni o'zgartirish — faqat so'nggi ADMIN_REAUTH_MIN daqiqada TOTP kodi kiritilgan sessiyada.
 // Premium faqat bazadagi grant_premium() orqali beriladi (atomar, faol tarifni uzaytiradi,
 // chek bilan berilsa — bir chek ikki marta ishlatilmaydi).
 
 import { jsonResponse, preflight } from "../_shared/cors.ts";
-import { adminClient, getUser } from "../_shared/supabase.ts";
+import { adminClient, getAuth } from "../_shared/supabase.ts";
 
 const TELEGRAM_BOT_TOKEN = Deno.env.get("TELEGRAM_BOT_TOKEN");
+// MFA talabini faqat favqulodda holatda o'chirish mumkin: ADMIN_REQUIRE_MFA=0
+const REQUIRE_MFA = Deno.env.get("ADMIN_REQUIRE_MFA") !== "0";
+const REAUTH_MIN = Math.max(1, Number(Deno.env.get("ADMIN_REAUTH_MIN") ?? "15") || 15);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PAGE = 1000;
 
@@ -64,8 +68,12 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return jsonResponse(req, { error: "method_not_allowed" }, 405);
 
   const sb = adminClient();
-  const user = await getUser(req);
-  if (!user) return jsonResponse(req, { error: "Ruxsat yo'q" }, 401);
+  const auth = await getAuth(req);
+  if (!auth) return jsonResponse(req, { error: "Ruxsat yo'q" }, 401);
+  const { user } = auth;
+  if (REQUIRE_MFA && auth.aal !== "aal2") {
+    return jsonResponse(req, { error: "Ikki bosqichli tasdiqlash (MFA) talab qilinadi", code: "mfa_required" }, 403);
+  }
 
   const { data: isAdmin, error: roleError } = await sb.rpc("has_role", { _user_id: user.id, _role: "admin" });
   if (roleError || !isAdmin) return jsonResponse(req, { error: "Admin huquqi yo'q" }, 403);
@@ -335,7 +343,12 @@ Deno.serve(async (req) => {
 
     if (action === "change_admin_password") {
       const newPassword = typeof body.newPassword === "string" ? body.newPassword : "";
-      if (newPassword.length < 10) throw new HttpError(400, "Parol kamida 10 belgi bo'lishi kerak");
+      if (newPassword.length < 12) throw new HttpError(400, "Parol kamida 12 belgi bo'lishi kerak");
+      // O'g'irlangan token bilan parolni almashtirib, hisobni egallab olishga qarshi: yaqinda kiritilgan TOTP
+      const lastTotp = Math.max(0, ...auth.amr.filter((a) => a.method === "totp" || a.method === "mfa/totp").map((a) => a.timestamp));
+      if (REQUIRE_MFA && Date.now() / 1000 - lastTotp > REAUTH_MIN * 60) {
+        throw new HttpError(403, "reauth_required");
+      }
       const { error } = await sb.auth.admin.updateUserById(user.id, { password: newPassword });
       if (error) throw error;
       await logAction("change_admin_password", {});
@@ -349,4 +362,3 @@ Deno.serve(async (req) => {
     return jsonResponse(req, { error: e instanceof Error ? e.message : "Server xatosi" }, 500);
   }
 });
-

@@ -1,9 +1,28 @@
 // Qurilma identifikatori va check-device funksiyasi bilan ishlash.
 // Server tomoni: supabase/functions/check-device (ro'yxat) + get-questions/get-video-url (tekshiruv).
+//
+// Qurilma ID'si Auth sessiyasiga bog'langan: har yangi kirish (yangi JWT session_id) — yangi ID.
+// Server ham qurilmani shu session_id bilan bog'laydi, shuning uchun ID'ni boshqa brauzerga
+// nusxalash hisobni ulashishga yordam bermaydi.
 import { supabase } from "@/integrations/supabase/client";
 
 const KEY = "avtotest_device_id";
+const SESSION_KEY = "avtotest_device_session";
 let memoryId: string | null = null;
+let memorySession: string | null = null;
+
+/** JWT'dagi session_id (imzo serverda tekshiriladi; bu yerda faqat ID'ni almashtirish uchun o'qiladi). */
+export function sessionIdOf(accessToken: string | null | undefined): string | null {
+  try {
+    const part = (accessToken ?? "").split(".")[1];
+    if (!part) return null;
+    const json = atob(part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "="));
+    const sid = (JSON.parse(json) as { session_id?: unknown }).session_id;
+    return typeof sid === "string" ? sid : null;
+  } catch {
+    return null;
+  }
+}
 
 function randomId(): string {
   const c = globalThis.crypto;
@@ -14,20 +33,35 @@ function randomId(): string {
   return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 }
 
-/** Shu brauzerning barqaror qurilma ID'si (localStorage bo'lmasa — sahifa davomida xotirada). */
-export function getDeviceId(): string {
-  if (memoryId) return memoryId;
+/**
+ * Shu brauzer + shu Auth sessiyasining qurilma ID'si. Sessiya almashsa (qayta kirish) — yangi ID.
+ * localStorage bo'lmasa — sahifa davomida xotirada.
+ */
+export function getDeviceId(sessionId: string | null = null): string {
+  if (memoryId && (!sessionId || sessionId === memorySession)) return memoryId;
   try {
     let id = localStorage.getItem(KEY);
-    if (!id || !/^[A-Za-z0-9-]{16,64}$/.test(id)) {
+    const boundTo = localStorage.getItem(SESSION_KEY);
+    if (!id || !/^[A-Za-z0-9-]{16,64}$/.test(id) || (sessionId && boundTo && boundTo !== sessionId)) {
       id = randomId();
       localStorage.setItem(KEY, id);
     }
+    if (sessionId) localStorage.setItem(SESSION_KEY, sessionId);
     memoryId = id;
+    memorySession = sessionId ?? boundTo;
   } catch {
-    memoryId = randomId();
+    if (!memoryId || (sessionId && sessionId !== memorySession)) memoryId = randomId();
+    memorySession = sessionId;
   }
   return memoryId;
+}
+
+/** Server qurilmani boshqa sessiyaga bog'langan deb topdi — yangi ID. */
+function rotateDeviceId(sessionId: string | null): string {
+  memoryId = null;
+  try { localStorage.removeItem(KEY); } catch { /* xotirada yangisi yaratiladi */ }
+  memorySession = null;
+  return getDeviceId(sessionId);
 }
 
 export function deviceInfo(): string {
@@ -50,6 +84,7 @@ export type RegisterResult =
 async function call(body: Record<string, unknown>): Promise<{ ok: boolean; status: number; data: Record<string, unknown> }> {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) return { ok: false, status: 401, data: { error: "not_authenticated" } };
+  const sid = sessionIdOf(session.access_token);
   const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/check-device`, {
     method: "POST",
     headers: {
@@ -57,7 +92,7 @@ async function call(body: Record<string, unknown>): Promise<{ ok: boolean; statu
       Authorization: `Bearer ${session.access_token}`,
       apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? "",
     },
-    body: JSON.stringify({ device_id: getDeviceId(), ...body }),
+    body: JSON.stringify({ device_id: getDeviceId(sid), ...body }),
   });
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   return { ok: res.ok, status: res.status, data };
@@ -66,7 +101,12 @@ async function call(body: Record<string, unknown>): Promise<{ ok: boolean; statu
 /** Kirishda / sessiya tiklanganda chaqiriladi (email, Google — barcha usullar). */
 export async function registerDevice(): Promise<RegisterResult> {
   try {
-    const r = await call({ action: "register_device", device_info: deviceInfo() });
+    let r = await call({ action: "register_device", device_info: deviceInfo() });
+    if (r.status === 409 && r.data.code === "DEVICE_SESSION_MISMATCH") {
+      const { data: { session } } = await supabase.auth.getSession();
+      rotateDeviceId(sessionIdOf(session?.access_token));
+      r = await call({ action: "register_device", device_info: deviceInfo() });
+    }
     if (r.ok) return { status: "ok" };
     if (r.status === 409 && r.data.code === "DEVICE_LIMIT_EXCEEDED") {
       return { status: "limit", devices: (r.data.devices as DeviceRow[]) ?? [], maxDevices: Number(r.data.max_devices ?? 2) };

@@ -78,7 +78,7 @@ export function normalizeQuestion(q: RawQuestion, idx: number, lang: QuestionLan
   if (Array.isArray(q.choises)) {
     const correctIndex = q.choises.findIndex((ch) => ch.answer === true);
     let image: string | undefined;
-    if (q.media?.exist && q.media?.name) image = `${imagePrefix}${q.media.name}.png`;
+    if (q.media?.exist && q.media?.name) image = `${imagePrefix}${q.media.name}.webp`; // scripts/convert-images.mjs
     else if (typeof q.image === "string" && q.image) image = `${imagePrefix}${q.image}`;
     return {
       id: idx + 1,

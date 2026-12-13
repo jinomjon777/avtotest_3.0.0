@@ -22,11 +22,9 @@ DO $$ BEGIN PERFORM public.__t('1. saqlangan/soxta javob berilgan premium kalit 
   cardinality(public.owned_question_keys('f0000000-0000-0000-0000-000000000001', ARRAY['0022d1cbacdb08b7','004fa747582bc577'])) = 0); END $$;
 
 -- ── 2. Aloqa xabarlari ────────────────────────────────────────────────────
+-- 3.2.0: xabar faqat `contact` edge funksiyasi (service_role) orqali yoziladi
+INSERT INTO public.contact_messages (name, phone, subject, message) VALUES ('Ali', '+998901234567', 's', 'maxfiy');
 SET ROLE anon;
-DO $$ BEGIN
-  INSERT INTO public.contact_messages (name, phone, subject, message) VALUES ('Ali', '+998901234567', 's', 'maxfiy');
-  PERFORM public.__t('2a. anon xabar yubora oladi', true);
-EXCEPTION WHEN OTHERS THEN PERFORM public.__t('2a. anon xabar yubora oladi: ' || SQLERRM, false); END $$;
 DO $$ BEGIN PERFORM public.__t('2b. anon xabarlarni O''QIY OLMAYDI', (SELECT count(*) FROM public.contact_messages) = 0); END $$;
 DO $$ BEGIN
   INSERT INTO public.contact_messages (name, subject, message, user_id) VALUES ('X', 's', 'm', 'f0000000-0000-0000-0000-000000000002');
@@ -39,7 +37,7 @@ DO $$ BEGIN PERFORM public.__t('2d. oddiy foydalanuvchi ham o''qiy olmaydi', (SE
 RESET ROLE;
 SELECT set_config('request.jwt.claim.sub', :ADM, false);
 SET ROLE authenticated;
-DO $$ BEGIN PERFORM public.__t('2e. admin o''qiydi', (SELECT count(*) FROM public.contact_messages) >= 1); END $$;
+DO $$ BEGIN PERFORM public.__t('2e. admin (aal2) o''qiydi', (SELECT count(*) FROM public.contact_messages) >= 1); END $$;
 RESET ROLE;
 
 -- ── 3. Tarif himoyasi ─────────────────────────────────────────────────────

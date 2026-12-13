@@ -1,5 +1,4 @@
 import { Toaster } from "@/components/ui/toaster";
-import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
@@ -24,6 +23,8 @@ class ErrorBoundary extends Component<{ children: ReactNode }, EBState> {
     // bo'lagini so'rashi mumkin. Bu holatda foydalanuvchini xato ekranida
     // qoldirmasdan, avtomatik ravishda bir marta qayta yuklaymiz.
     const isChunkLoadError = /dynamically imported module|Failed to fetch|Loading chunk/i.test(err.message);
+    // Bayroq faqat shu "qayta yuklash"dan keyin sahifa muvaffaqiyatli ochilguncha turadi (main.tsx tozalaydi) —
+    // avval u sessiya oxirigacha qolib, keyingi deploydagi xatoda avtomatik qayta yuklash ishlamasdi.
     if (isChunkLoadError) {
       const key = "reloaded-after-chunk-error";
       if (!sessionStorage.getItem(key)) {
@@ -88,7 +89,6 @@ const App = () => (
           <LanguageProvider>
             <TooltipProvider>
               <Toaster />
-              <Sonner />
               <DeviceLimitGate />
               <Suspense fallback={
                 <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>

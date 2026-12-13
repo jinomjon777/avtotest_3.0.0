@@ -1,7 +1,7 @@
 #!/bin/sh
 # Production sxemasi (supabase/tests/prod/schema.sql) ustida deploy migratsiyalarini tekshiradi:
 #   1) supabase/deploy-migrations.txt dagi fayllar production kabi (-1, ON_ERROR_STOP) IKKI MARTA qo'llanadi (idempotentlik)
-#   2) test fayllari ishga tushiriladi (standart: 80 va 90)
+#   2) test fayllari ishga tushiriladi (standart: 80, 90 va 95)
 #   sh supabase/tests/run-prod.sh [test.sql ...]        (root sifatida)
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -24,7 +24,7 @@ for pass in 1 2; do
   done < "$WORK/list.txt"
 done
 echo "== production sxemasiga deploy migratsiyalari qo'llandi (2 marta) =="
-[ $# -eq 0 ] && set -- "$HERE/80_hardening_test.sql" "$HERE/90_prod_drift_test.sql"
+[ $# -eq 0 ] && set -- "$HERE/80_hardening_test.sql" "$HERE/90_prod_drift_test.sql" "$HERE/95_v32_test.sql"
 for t in "$@"; do
   cp "$t" "$WORK/__run.sql"; chmod a+r "$WORK/__run.sql"
   su postgres -c "cd '$WORK' && psql -d prodlike -q -f '$WORK/__run.sql'" 2>&1

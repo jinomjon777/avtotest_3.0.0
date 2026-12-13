@@ -4,7 +4,7 @@
 // barcha premium videolarni yuklab olishi mumkin edi. Endi:
 //   * bucket yopiq (r2.dev ommaviy kirish o'chiriladi);
 //   * sayt faqat video KALITINI biladi ("Bo'lim/5.1.mp4");
-//   * bu funksiya JWT + qurilma + premium holatini tekshirib, R2 (S3 API) uchun imzolangan,
+//   * bu funksiya JWT + qurilma + premium holati + soatlik limitni tekshirib, R2 (S3 API) uchun imzolangan,
 //     VIDEO_URL_TTL soniyadan keyin eskiradigan havola qaytaradi.
 //
 // Secret'lar: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET
@@ -13,7 +13,7 @@
 
 import { AwsClient } from "npm:aws4fetch@1.0.20";
 import { jsonResponse, preflight } from "../_shared/cors.ts";
-import { accessState, adminClient, getUser } from "../_shared/supabase.ts";
+import { accessState, adminClient, getAuth, rateLimit } from "../_shared/supabase.ts";
 import { checkDevice } from "../_shared/device.ts";
 
 const ACCOUNT = Deno.env.get("R2_ACCOUNT_ID") ?? "";
@@ -21,6 +21,8 @@ const ACCESS_KEY = Deno.env.get("R2_ACCESS_KEY_ID") ?? "";
 const SECRET_KEY = Deno.env.get("R2_SECRET_ACCESS_KEY") ?? "";
 const BUCKET = Deno.env.get("R2_BUCKET") ?? "";
 const LEGACY_BASE = (Deno.env.get("LEGACY_VIDEO_BASE_URL") ?? "").replace(/\/$/, "");
+// Bitta foydalanuvchi soatiga shuncha havola oladi (209 ta videoni ketma-ket yuklab olishga qarshi)
+const URLS_PER_HOUR = Math.max(1, Number(Deno.env.get("VIDEO_URLS_PER_HOUR") ?? "40") || 40);
 const TTL = Math.min(Math.max(Number(Deno.env.get("VIDEO_URL_TTL") ?? "10800"), 300), 43200);
 
 const r2 = ACCOUNT && ACCESS_KEY && SECRET_KEY && BUCKET
@@ -43,10 +45,11 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return jsonResponse(req, { error: "method_not_allowed" }, 405);
 
   try {
-    const user = await getUser(req);
-    if (!user) return jsonResponse(req, { error: "not_authenticated" }, 401);
+    const auth = await getAuth(req);
+    if (!auth) return jsonResponse(req, { error: "not_authenticated" }, 401);
+    const { user } = auth;
 
-    const device = await checkDevice(adminClient(), user.id, req);
+    const device = await checkDevice(adminClient(), user.id, req, auth.sessionId);
     if (device !== "ok") return jsonResponse(req, { error: device }, 403);
 
     let body: { key?: unknown };
@@ -55,6 +58,7 @@ Deno.serve(async (req) => {
     if (!KEY_RE.test(key) || key.includes("..")) return jsonResponse(req, { error: "bad_key" }, 400);
 
     if (!(await accessState(user.id)).is_premium) return jsonResponse(req, { error: "premium_required" }, 403);
+    if (!(await rateLimit(user.id, "video_url", URLS_PER_HOUR, 60))) return jsonResponse(req, { error: "rate_limited" }, 429);
 
     if (r2) {
       const url = new URL(`https://${ACCOUNT}.r2.cloudflarestorage.com/${BUCKET}/${encodePath(key)}`);

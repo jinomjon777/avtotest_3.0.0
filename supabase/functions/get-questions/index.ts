@@ -6,6 +6,11 @@
 //   action "sample" {source:"all"|"barcha"|"<mavzu>", n, kind} — tasodifiy n ta savol (bepul n<=40, premium n<=60).
 //                    premium — cheksiz; bepul — bugun shu tur uchun claim_free_session olingan
 //                    bo'lsa, ko'pi bilan 3 ta to'plam (consume_free_sample).
+//                    Bepul foydalanuvchiga savollar FAQAT qat'iy "bepul to'plam"dan beriladi: har mavzudan
+//                    FREE_POOL_PER_TOPIC ta (kalit xeshi bo'yicha, hamma uchun bir xil). Avval har kuni 360 ta
+//                    tasodifiy premium savol berilardi — ~10 ta bepul hisob bir kunda bazaning ~95% ini
+//                    (javoblar va izohlar bilan) yig'ib olardi. Endi hisoblar soni ahamiyatsiz: bepul
+//                    hisoblar orqali faqat shu to'plamni olish mumkin.
 //   action "keys"   {keys:[...]}                      — aniq savollar (Xatolarim, saqlanganlar).
 //                    premium — istalgan; bepul — faqat SERVER ILGARI BERGAN savollar (served_questions).
 //
@@ -13,7 +18,7 @@
 // "saqlangan/javob berilgan" savollar bo'yicha aniqlanardi va bu ochiq question_locator.json'dagi
 // kalitlar bilan butun premium bazani olishga imkon berardi.
 //
-// Har so'rovda: JWT, qurilma (x-device-id) va premium holati (bazadagi access_state()) tekshiriladi.
+// Har so'rovda: JWT, qurilma (x-device-id + Auth sessiyasi) va premium holati (bazadagi access_state()) tekshiriladi.
 // Paket (data/*.json) `node scripts/build-question-index.mjs` bilan yaratiladi.
 
 import locator from "./data/locator.json" with { type: "json" };
@@ -21,7 +26,7 @@ import bankPacked from "./data/bank.gz.json" with { type: "json" };
 import fileIndex from "./data/files.json" with { type: "json" };
 import bankKeysJson from "./data/bank_keys.json" with { type: "json" };
 import { jsonResponse, preflight } from "../_shared/cors.ts";
-import { accessState, adminClient, getUser } from "../_shared/supabase.ts";
+import { accessState, adminClient, getAuth } from "../_shared/supabase.ts";
 import { checkDevice } from "../_shared/device.ts";
 
 type Raw = Record<string, unknown>;
@@ -32,11 +37,37 @@ const MAX_KEYS = 300;
 const MAX_SAMPLE_FREE = 40;
 const MAX_SAMPLE_PREMIUM = 60; // "Test ishlash" 50 talik rejimi
 const FREE_KINDS = new Set(["practice", "topic", "exam"]);
+const FREE_POOL_PER_TOPIC = Math.max(0, Math.floor(Number(Deno.env.get("FREE_POOL_PER_TOPIC") ?? "12") || 0));
+// Tuzni o'zgartirish bepul to'plamni almashtiradi (= ko'proq savol oshkor bo'ladi) — kamdan-kam o'zgartiring
+const FREE_POOL_SALT = Deno.env.get("FREE_POOL_SALT") ?? "v1";
 
 // files.json: { "m:31": [[bankIndeks, task_info?], ...] } — asl fayl tartibi saqlanadi
 const files = fileIndex as unknown as Record<string, [number, unknown?][]>;
 const bankKeys = bankKeysJson as unknown as (string | null)[];
 const loc = locator as unknown as Record<string, string>;
+
+/** FNV-1a (32 bit) — bepul to'plamni deterministik tanlash uchun (kriptografik emas). */
+function fnv1a(str: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h;
+}
+
+// Bepul to'plam: har bir mavzu faylidan (m:*, "Barcha savollar" m:31 dan tashqari) FREE_POOL_PER_TOPIC ta kalit.
+// Bank yuklanmasdan, faqat indekslardan hisoblanadi.
+const freeKeys: Set<string> = (() => {
+  const out = new Set<string>();
+  for (const [id, rows] of Object.entries(files)) {
+    if (!id.startsWith("m:") || id === "m:31") continue;
+    const keys = [...new Set(rows.map(([i]) => bankKeys[i]).filter((k): k is string => !!k))];
+    keys.sort((a, b) => fnv1a(FREE_POOL_SALT + a) - fnv1a(FREE_POOL_SALT + b));
+    for (const k of keys.slice(0, FREE_POOL_PER_TOPIC)) out.add(k);
+  }
+  return out;
+})();
 
 function hasFile(id: string): boolean {
   return Object.prototype.hasOwnProperty.call(files, id);
@@ -119,11 +150,12 @@ Deno.serve(async (req) => {
 
   try {
     // ── 1. Foydalanuvchi va qurilma ────────────────────────────────────
-    const user = await getUser(req);
-    if (!user) return jsonResponse(req, { error: "not_authenticated" }, 401);
+    const auth = await getAuth(req);
+    if (!auth) return jsonResponse(req, { error: "not_authenticated" }, 401);
+    const { user } = auth;
 
     const sb = adminClient();
-    const device = await checkDevice(sb, user.id, req);
+    const device = await checkDevice(sb, user.id, req, auth.sessionId);
     if (device !== "ok") return jsonResponse(req, { error: device }, 403);
 
     let body: Record<string, unknown>;
@@ -160,7 +192,8 @@ Deno.serve(async (req) => {
         if (!allowed) return jsonResponse(req, { error: "daily_limit" }, 429);
       }
       const pool = id === "all" ? await loadAll() : ((await loadFile(id)) ?? []);
-      const picked = sample(pool, n);
+      const picked = sample(premium ? pool : pool.filter((it) => !!it.key && freeKeys.has(it.key)), n);
+      if (picked.length === 0) return jsonResponse(req, { error: "premium_required" }, 403);
       await recordServed(user.id, picked);
       return jsonResponse(req, { ok: true, items: picked.map((i) => i.raw) });
     }

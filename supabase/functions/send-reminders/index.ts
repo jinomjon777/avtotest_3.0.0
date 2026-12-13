@@ -19,6 +19,7 @@ const VAPID_PRIVATE = Deno.env.get("VAPID_PRIVATE_KEY") ?? "";
 const CRON_SECRET = Deno.env.get("REMINDER_CRON_SECRET") ?? "";
 const SITE_URL = (Deno.env.get("SITE_URL") ?? "https://smartavto.uz").replace(/\/$/, "");
 const PLAN_URL = `${SITE_URL}/kunlik-reja`;
+const CONCURRENCY = 8;
 
 const pushReady = !!(VAPID_PUBLIC && VAPID_PRIVATE);
 if (pushReady) {
@@ -128,7 +129,9 @@ Deno.serve(async (req) => {
       if (error) return jsonResponse(req, { error: "server_error" }, 500);
 
       const stats = { users: 0, telegram: 0, push: 0, failed: 0 };
-      for (const r of due ?? []) {
+      type Due = { user_id: string; done: number; target: number; sent_count: number; chat_id: number | null;
+        subscriptions: { endpoint: string; p256dh: string; auth: string }[] | null };
+      const deliver = async (r: Due) => {
         const { title, body: text } = reminderText(r.done, r.target, r.sent_count);
         let delivered = false;
         if (r.chat_id) {
@@ -145,7 +148,15 @@ Deno.serve(async (req) => {
         await supabase.rpc("mark_reminder_sent", { p_uid: r.user_id });
         stats.users++;
         if (!delivered) stats.failed++;
-      }
+      };
+      // Parallel (CONCURRENCY ta oqim): pg_net 55 soniya kutadi — ketma-ket yuborish foydalanuvchilar
+      // ko'payganda vaqtga sig'masdi. Telegram limiti (~30 xabar/soniya) ichida qoladi.
+      const queue = [...((due ?? []) as Due[])];
+      await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, async () => {
+        for (let r = queue.shift(); r; r = queue.shift()) {
+          try { await deliver(r); } catch (e) { stats.failed++; console.error("reminder:", r.user_id, e); }
+        }
+      }));
       return jsonResponse(req, { ok: true, ...stats });
     }
 
@@ -155,4 +166,3 @@ Deno.serve(async (req) => {
     return jsonResponse(req, { error: "server_error" }, 500);
   }
 });
-

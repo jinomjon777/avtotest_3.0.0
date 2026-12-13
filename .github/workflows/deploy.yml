@@ -15,7 +15,7 @@
 # Migratsiyalar: production bazasi repodagi migratsiyalar tarixidan farq qiladi (schema drift), shuning uchun
 # `supabase db push` ishlatilmaydi — faqat supabase/deploy-migrations.txt da sanalgan IDEMPOTENT fayllar
 # psql bilan (har biri bitta tranzaksiyada, birinchi xatoda to'xtab) qo'llanadi.
-# Ixtiyoriy: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY
+# Ixtiyoriy: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, VITE_TURNSTILE_SITE_KEY
 #
 # Edge Function secret'lari (bot tokeni, R2 kalitlari va h.k.) Supabase Dashboard'da turadi — docs/DEPLOY.md.
 name: Deploy production
@@ -117,6 +117,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_TURNSTILE_SITE_KEY: ${{ secrets.VITE_TURNSTILE_SITE_KEY }}
         run: |
           npm ci
           npm run build

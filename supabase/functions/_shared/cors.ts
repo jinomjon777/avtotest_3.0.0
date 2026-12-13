@@ -1,5 +1,5 @@
 // Umumiy CORS: faqat ruxsat etilgan manbalar (ALLOWED_ORIGIN — vergul bilan ajratilgan ro'yxat).
-// O'rnatilmagan bo'lsa — smartavto.uz va lokal ishlab chiqish manzillari (avval "*" edi).
+// O'rnatilmagan bo'lsa — smartavto.uz va lokal manzillar (avval "*" edi).
 const DEFAULT_ORIGINS = [
   "https://smartavto.uz",
   "https://www.smartavto.uz",

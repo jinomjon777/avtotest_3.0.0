@@ -7,10 +7,8 @@ export default function Admin() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [checking, setChecking] = useState(true);
 
-  // Sahifa yangilanganda haqiqiy Supabase Auth sessiyasi va
-  // profiles.role = 'admin' ekanini qayta tekshiramiz.
-  // sessionStorage flag'iga ishonib bo'lmaydi — u DevTools'da
-  // bir qatorda qalbakilashtirilishi mumkin edi.
+  // Sahifa yangilanganda haqiqiy Supabase Auth sessiyasi tekshiriladi. has_role(admin) brauzerdan
+  // faqat MFA'dan o'tilgan (aal2) sessiyada true qaytaradi — aks holda login/MFA ekrani ko'rsatiladi.
   useEffect(() => {
     const verify = async () => {
       const { data: { session } } = await supabase.auth.getSession();
@@ -44,7 +42,8 @@ export default function Admin() {
   };
 
   const handleLogout = async () => {
-    await supabase.auth.signOut();
+    // Faqat shu brauzerdan (boshqa qurilmalardagi sessiyalar saqlanadi)
+    await supabase.auth.signOut({ scope: "local" });
     setIsAuthenticated(false);
   };
 

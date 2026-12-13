@@ -31,35 +31,13 @@ export default function Belgilar() {
 
   useEffect(() => {
     let cancelled = false;
-    async function loadFromHtml() {
+    async function load() {
       try {
-        const res = await fetch("/belgilar/belgilar.html");
-        const html = await res.text();
-        const doc = new DOMParser().parseFromString(html, "text/html");
-        const sequence = Array.from(doc.querySelectorAll(".categories-header, .dez-box"));
-        const results: SignGroup[] = [];
-        let current: SignGroup | null = null;
-        const seen = new Set<string>();
-        sequence.forEach((node) => {
-          if (node.classList.contains("categories-header")) {
-            const title = (node.textContent || "").replace(/\s+/g, " ").trim();
-            current = { title, items: [] };
-            results.push(current);
-          } else if (node.classList.contains("dez-box")) {
-            const img = node.querySelector("img");
-            const nameEl = node.querySelector("#prodname");
-            if (!img) return;
-            const src = img.getAttribute("src") || "";
-            const file = src.split("/").pop();
-            if (!file || seen.has(file)) return;
-            seen.add(file);
-            const mapped = "/belgilar/" + file;
-            const title = (nameEl && nameEl.textContent?.trim()) || img.getAttribute("title") || img.getAttribute("alt") || file;
-            if (!current) { current = { title: "Barcha belgilar", items: [] }; results.push(current); }
-            current.items.push({ src: mapped, title });
-          }
-        });
-        if (!cancelled) setGroups(results);
+        // Build paytida yaratiladi: scripts/build-belgilar.mjs
+        const res = await fetch("/data/belgilar.json");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = (await res.json()) as SignGroup[];
+        if (!cancelled) setGroups(Array.isArray(data) ? data : []);
       } catch (err) {
         console.error("Error loading signs:", err);
         if (!cancelled) setGroups([]);
@@ -67,7 +45,7 @@ export default function Belgilar() {
         if (!cancelled) setLoading(false);
       }
     }
-    loadFromHtml();
+    load();
     return () => { cancelled = true; };
   }, []);
 

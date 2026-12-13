@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
@@ -7,8 +7,26 @@ import { Phone, MessageCircle, Send, User, CheckCircle2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { Turnstile, turnstileEnabled, type TurnstileHandle } from "@/components/Turnstile";
 
 type ContactMethod = "phone" | "telegram";
+
+/** Xabar `contact` edge funksiyasi orqali yuboriladi (Turnstile + IP limiti; bazaga to'g'ridan-to'g'ri yozish yopiq). */
+async function sendContact(payload: Record<string, unknown>): Promise<void> {
+  const { data: { session } } = await supabase.auth.getSession();
+  const anon = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? "";
+  const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/contact`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      apikey: anon,
+      Authorization: `Bearer ${session?.access_token ?? anon}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+  if (!res.ok || !data.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+}
 
 export function ContactForm() {
   const [name, setName] = useState("");
@@ -17,6 +35,8 @@ export function ContactForm() {
   const [telegram, setTelegram] = useState("");
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
+  const [captcha, setCaptcha] = useState<string | null>(null);
+  const captchaRef = useRef<TurnstileHandle>(null);
   const { toast } = useToast();
   const { t } = useLanguage();
 
@@ -24,27 +44,33 @@ export function ContactForm() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (turnstileEnabled && !captcha) {
+      toast({ title: t("contact.toastError"), description: "Iltimos, tekshiruvdan o'ting.", variant: "destructive" });
+      return;
+    }
     setLoading(true);
     try {
-      const { error } = await supabase.from('contact_messages').insert({
+      await sendContact({
         name: name.trim(),
         contact_method: contactMethod,
         phone: contactMethod === "phone" ? `+998${phone}` : null,
-        telegram_username: contactMethod === "telegram" ? `@${telegram.replace(/^@/, '')}` : null,
-        subject: `Aloqa: ${contactMethod.toUpperCase()}`,
+        telegram_username: contactMethod === "telegram" ? `@${telegram.trim().replace(/^@/, '')}` : null,
         message: message.trim(),
+        captcha_token: captcha,
       });
-      if (error) throw error;
       toast({ title: t("contact.toastSuccess"), description: t("contact.toastSuccessDesc") });
       setName(""); setPhone(""); setTelegram(""); setMessage("");
     } catch (err) {
-      const limited = /rate_limited/.test(err instanceof Error ? err.message : String((err as { message?: string })?.message ?? ""));
-      toast({
-        title: t("contact.toastError"),
-        description: limited ? "Juda ko'p xabar yuborildi. Bir daqiqadan keyin qayta urinib ko'ring." : t("contact.toastErrorDesc"),
-        variant: "destructive",
-      });
+      const code = err instanceof Error ? err.message : "";
+      const description =
+        code === "rate_limited" ? "Juda ko'p xabar yuborildi. Birozdan keyin qayta urinib ko'ring."
+        : code === "invalid_phone" ? "Telefon raqami 9 ta raqamdan iborat bo'lishi kerak."
+        : code === "invalid_telegram" ? "Telegram username noto'g'ri (kamida 4 ta belgi: harf, raqam, _)."
+        : code === "captcha_failed" ? "Tekshiruvdan o'tilmadi. Qayta urinib ko'ring."
+        : t("contact.toastErrorDesc");
+      toast({ title: t("contact.toastError"), description, variant: "destructive" });
     } finally {
+      captchaRef.current?.reset();
       setLoading(false);
     }
   }
@@ -143,6 +169,7 @@ export function ContactForm() {
 
       {/* mt-auto tugmani doim pastga tortadi */}
       <div className="mt-8 pt-4 border-t border-muted">
+        <Turnstile ref={captchaRef} onToken={setCaptcha} className="mb-4 flex justify-center" />
         <Button 
           type="submit" 
           disabled={loading}

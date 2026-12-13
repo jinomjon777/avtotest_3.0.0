@@ -16,3 +16,5 @@ GRANT USAGE ON SCHEMA public, auth TO anon, authenticated, service_role;
 -- Supabase kabi: public sxemadagi yangi jadval/ketma-ketliklarga default huquqlar
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authenticated, service_role;
+-- Testlarda admin sessiyasi MFA'dan o'tgan (aal2) deb hisoblanadi; aal1 holati 95_v32_test.sql da alohida tekshiriladi
+DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET request.jwt.claim.aal = %L', current_database(), 'aal2'); END $$;

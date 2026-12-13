@@ -12,12 +12,13 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = path.join(ROOT, "dist");
-const SITE = "https://smartavto.uz";
+// Kanonik domen (sitemap, canonical, Open Graph). Boshqa domenda build: SITE_URL=https://... npm run build
+const SITE = (process.env.SITE_URL || "https://smartavto.uz").replace(/\/$/, "");
 const sitemapOnly = process.argv.includes("--sitemap-only");
 
 const readJson = (p) => JSON.parse(fs.readFileSync(path.join(ROOT, p), "utf8"));
@@ -34,7 +35,8 @@ async function loadBlog() {
   fs.mkdirSync(path.dirname(tmp), { recursive: true });
   fs.writeFileSync(tmp, out.outputFiles[0].text);
   try {
-    return (await import(tmp)).blogArticles;
+    // Windows'da mutlaq yo'l (C:\...) ESM import uchun file:// URL bo'lishi shart
+    return (await import(pathToFileURL(tmp).href)).blogArticles;
   } finally {
     fs.rmSync(tmp, { force: true });
   }
@@ -43,7 +45,6 @@ async function loadBlog() {
 const esc = (s) => String(s ?? "")
   .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const jsonLd = (obj) => `<script type="application/ld+json">${JSON.stringify(obj).replace(/</g, "\\u003c")}</script>`;
-const today = new Date().toISOString().slice(0, 10);
 
 const NAV = [
   ["/test-ishlash", "Test ishlash"], ["/variant", "Test variantlari"], ["/mavzuli", "Mavzuli testlar"],
@@ -108,8 +109,10 @@ for (const a of blog) {
 }
 
 // ── sitemap.xml ─────────────────────────────────────────────────────
+// lastmod faqat haqiqiy sana bor sahifalarda (blog). Avval har build sanasi yozilardi — Google
+// bunday "har doim yangi" lastmod'ga ishonmay qo'yadi.
 function sitemap() {
-  const urls = routes.map((r) => `  <url>\n    <loc>${SITE}${r.path}</loc>\n    <lastmod>${r.lastmod ?? today}</lastmod>\n    <changefreq>${r.changefreq}</changefreq>\n    <priority>${r.priority.toFixed(2)}</priority>\n  </url>`);
+  const urls = routes.map((r) => `  <url>\n    <loc>${SITE}${r.path}</loc>\n    ${r.lastmod ? `<lastmod>${r.lastmod}</lastmod>\n    ` : ""}<changefreq>${r.changefreq}</changefreq>\n    <priority>${r.priority.toFixed(2)}</priority>\n  </url>`);
   return `<?xml version="1.0" encoding="UTF-8"?>\n<!-- AVTOMATIK: node scripts/prerender.mjs. Qo'lda o'zgartirmang. -->\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`;
 }
 

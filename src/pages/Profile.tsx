@@ -22,7 +22,7 @@ import {
   User, LogOut, Trophy, CheckCircle, XCircle, Clock,
   Edit2, Save, X, Calendar, FileText, AlertCircle, Crown, Mail, Phone
 } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/hooks/use-toast';
 
 interface TestResult {
   id: string;
@@ -84,9 +84,9 @@ const Profile = () => {
         username: editUsername.trim() || null,
         full_name: editFullName.trim() || null,
       }).eq('id', user.id);
-      if (error) toast.error(t('profile.updateFailed') + ': ' + error.message);
-      else { toast.success(t('profile.updateSuccess')); await refreshProfile(); setIsEditing(false); }
-    } catch { toast.error(t('profile.genericError')); }
+      if (error) toast({ title: t('profile.updateFailed'), description: error.message, variant: 'destructive' });
+      else { toast({ title: t('profile.updateSuccess') }); await refreshProfile(); setIsEditing(false); }
+    } catch { toast({ title: t('profile.genericError'), variant: 'destructive' }); }
     finally { setIsSaving(false); }
   };
 
