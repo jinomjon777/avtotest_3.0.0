@@ -1,5 +1,5 @@
 import { MainLayout } from "@/components/layout/MainLayout";
-import { usePlans, formatSom } from "@/hooks/usePlans";
+import { usePlans, formatSom, discountPercent } from "@/hooks/usePlans";
 import { SEO } from "@/components/SEO";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
@@ -16,6 +16,10 @@ import {
 interface Plan {
   id: string; name: string; price: string; period: string;
   badge?: string; savings?: string; highlight: boolean;
+  /** Chegirmadan oldingi narx (chizilgan holda ko'rsatiladi) */
+  oldPrice?: string;
+  /** Chegirma foizi — kartaning yuqori o'ng burchagida */
+  discount?: number;
 }
 
 function PlanCard({ plan, onSelect }: { plan: Plan; onSelect: (p: Plan) => void }) {
@@ -55,7 +59,17 @@ function PlanCard({ plan, onSelect }: { plan: Plan; onSelect: (p: Plan) => void 
           ⚡ {plan.badge}
         </div>
       )}
-      {plan.savings && (
+      {plan.discount ? (
+        <div style={{
+          position: "absolute", top: 16, right: 16,
+          background: "linear-gradient(135deg, #EF4444, #F97316)",
+          borderRadius: 100, padding: "5px 12px",
+          fontSize: 13, fontWeight: 800, color: "#fff",
+          boxShadow: "0 6px 16px rgba(239,68,68,0.35)",
+        }}>
+          -{plan.discount}%
+        </div>
+      ) : plan.savings && (
         <div style={{
           position: "absolute", top: 16, right: 16,
           background: "rgba(245,166,35,0.15)", border: "1px solid rgba(245,166,35,0.3)",
@@ -68,6 +82,11 @@ function PlanCard({ plan, onSelect }: { plan: Plan; onSelect: (p: Plan) => void 
       <div style={{ fontSize: 13, fontWeight: 700, color: CS.textSecondary, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 12 }}>
         {plan.name}
       </div>
+      {plan.oldPrice && (
+        <div style={{ fontSize: 15, color: CS.textHint, textDecoration: "line-through", marginBottom: 2 }}>
+          {plan.oldPrice} {t("common.som")}
+        </div>
+      )}
       <div style={{ display: "flex", alignItems: "baseline", gap: 4, marginBottom: 4 }}>
         <span style={{ fontSize: 36, fontWeight: 800, color: CS.textPrimary, fontFamily: "'Syne', sans-serif", lineHeight: 1 }}>
           {plan.price}
@@ -132,10 +151,13 @@ export default function Pro() {
   };
   const PLANS: Plan[] = plans.map((p) => {
     const meta = NAME_BY_DAYS[p.days];
+    const discount = discountPercent(p);
     return {
       id: p.id,
       name: meta?.name ?? p.label,
       price: formatSom(p.amount),
+      oldPrice: discount ? formatSom(p.old_amount!) : undefined,
+      discount: discount ?? undefined,
       period: meta?.period ?? `${p.days} kun`,
       badge: meta?.badge,
       savings: meta?.savings,
