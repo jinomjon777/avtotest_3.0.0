@@ -5,6 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { isSetupMissing } from "@/hooks/useLearning";
 import { resolveQuestions, ResolvedQuestion } from "@/lib/questionLookup";
 import { topicName } from "@/lib/topicName";
+import { FunnelCard } from "@/components/admin/FunnelCard";
 
 const C = { card: "#FFFFFF", border: "#E2E8F0", accent: "#4F46E5", text: "#0F172A", muted: "#64748B", hint: "#94A3B8", bad: "#EF4444", ok: "#10B981" };
 
@@ -151,6 +152,8 @@ export default function AdminAnalytics() {
               <div style={{ fontSize: 11, color: C.hint, marginTop: 8 }}>Ro'yxatdan o'tgan kundan keyin aynan 1 yoki 7-kuni faol bo'lgan foydalanuvchilar ulushi.</div>
             </Card>
           </div>
+
+          <FunnelCard days={data.days} />
 
           <Card title="Eng ko'p xato qilinadigan savollar">
             {data.hard_questions.length === 0 ? (

@@ -1,12 +1,16 @@
 import { MainLayout } from "@/components/layout/MainLayout";
-import { usePlans, formatSom, discountPercent } from "@/hooks/usePlans";
+import { usePlans, formatSom, discountPercent, promoEndsAt } from "@/hooks/usePlans";
+import { PromoCountdown } from "@/components/growth/PromoCountdown";
+import { REVIEWS } from "@/data/reviews";
+import { useLearnT } from "@/hooks/useLearnT";
+import { trackFunnel } from "@/lib/funnel";
 import { SEO } from "@/components/SEO";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useAccessState } from "@/hooks/useAccessState";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Crown, Check, X, Zap, ShieldCheck, Clock, BookOpen,
   PlayCircle, Database, Send, Star, Users, ArrowRight,
@@ -144,6 +148,9 @@ export default function Pro() {
   ];
 
   const plans = usePlans();
+  const until = promoEndsAt(plans);
+  const tl = useLearnT();
+  useEffect(() => { trackFunnel("pro_view"); }, []);
   const NAME_BY_DAYS: Record<number, { name: string; period: string; badge?: string; savings?: string; highlight: boolean }> = {
     7: { name: t("pro.planWeeklyName"), period: t("pro.planWeeklyPeriod"), highlight: false },
     30: { name: t("pro.planMonthlyName"), period: t("pro.planMonthlyPeriod"), badge: t("pro.planBadge"), highlight: true },
@@ -167,6 +174,7 @@ export default function Pro() {
 
   // Bot to'g'ridan-to'g'ri shu tarifni ochadi (/start plan_<id>)
   const handleSelect = (plan: Plan) => {
+    trackFunnel("bot_click");
     window.open(`https://t.me/avtotestsPremium_bot?start=${encodeURIComponent(plan.id)}`, "_blank", "noopener,noreferrer");
   };
 
@@ -358,6 +366,15 @@ export default function Pro() {
             </p>
           </div>
 
+          {until && (
+            <div style={{ display: "flex", justifyContent: "center", marginBottom: 28 }}>
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap", justifyContent: "center", padding: "10px 18px", borderRadius: 100, background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.3)", color: "#dc2626", fontSize: 14 }}>
+                <span style={{ fontWeight: 700 }}>{tl("promo.label")}</span>
+                <PromoCountdown until={until} />
+              </div>
+            </div>
+          )}
+
           <div className="pro-plans-grid">
             {PLANS.map(plan => (
               <PlanCard key={plan.id} plan={plan} onSelect={handleSelect} />
@@ -368,7 +385,7 @@ export default function Pro() {
             <Lock size={14} color={CS.textHint} />
             <span style={{ fontSize: 13, color: CS.textHint }}>
               {t("pro.paymentNote")}{" "}
-              <a href="https://t.me/avtotestsPremium_bot" target="_blank" rel="noopener noreferrer" style={{ color: CS.accent, fontWeight: 600 }}>
+              <a href="https://t.me/avtotestsPremium_bot" target="_blank" rel="noopener noreferrer" onClick={() => trackFunnel("bot_click")} style={{ color: CS.accent, fontWeight: 600 }}>
                 {t("pro.paymentContact")}
               </a>
               {" "}{t("pro.paymentNote2")}
@@ -376,6 +393,32 @@ export default function Pro() {
           </div>
         </div>
       </section>
+
+      {/* ═══ SHARHLAR (src/data/reviews.ts; bo'sh bo'lsa ko'rinmaydi) ═══ */}
+      {REVIEWS.length > 0 && (
+        <section style={{ background: CS.bg, borderTop: `1px solid ${CS.border}`, padding: "72px 20px" }}>
+          <div style={{ maxWidth: 900, margin: "0 auto" }}>
+            <h2 style={{ textAlign: "center", margin: "0 0 40px", fontSize: "clamp(22px, 3vw, 36px)", fontWeight: 800, color: CS.textPrimary, fontFamily: "'Syne', sans-serif" }}>
+              {tl("reviews.title")}
+            </h2>
+            <div className="pro-steps-grid">
+              {REVIEWS.map((r, i) => (
+                <figure key={i} style={{ margin: 0, background: CS.card, border: `1px solid ${CS.border}`, borderRadius: 20, padding: "22px 20px", display: "flex", flexDirection: "column", gap: 12 }}>
+                  <div style={{ display: "flex", gap: 2 }} aria-label={`${r.rating}/5`}>
+                    {Array.from({ length: 5 }, (_, k) => (
+                      <Star key={k} size={15} color="#f59e0b" fill={k < r.rating ? "#f59e0b" : "none"} />
+                    ))}
+                  </div>
+                  <blockquote style={{ margin: 0, fontSize: 14, color: CS.textSecondary, lineHeight: 1.65 }}>{r.text}</blockquote>
+                  <figcaption style={{ fontSize: 13, fontWeight: 700, color: CS.textPrimary }}>
+                    {r.name}{r.city ? <span style={{ fontWeight: 400, color: CS.textHint }}> · {r.city}</span> : null}
+                  </figcaption>
+                </figure>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* ═══ HOW IT WORKS ═══ */}
       <section style={{ background: CS.surface, borderTop: `1px solid ${CS.border}`, padding: "72px 20px" }}>
@@ -420,6 +463,7 @@ export default function Pro() {
                 href="https://t.me/avtotestsPremium_bot"
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => trackFunnel("bot_click")}
                 style={{
                   display: "flex", alignItems: "center", gap: 8,
                   padding: "14px 28px", borderRadius: 14,

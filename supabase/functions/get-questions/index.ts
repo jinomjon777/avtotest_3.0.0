@@ -2,7 +2,8 @@
 //
 // Premium savollar (mavzuli testlar, variantlar, "barcha savollar") faqat shu funksiya orqali beriladi:
 //
-//   action "file"   {file:"m:31"|"v:v12"}             — butun fayl. FAQAT premium.
+//   action "file"   {file:"m:31"|"v:v12"}             — butun fayl. Premium; 24 soatlik sinovda esa ko'pi bilan
+//                    TRIAL_MAX ta variant (v:*) va TRIAL_MAX ta mavzu (m:*, "Barcha savollar"siz) — consume_trial_item.
 //   action "sample" {source:"all"|"barcha"|"<mavzu>", n, kind} — tasodifiy n ta savol (bepul n<=40, premium n<=60).
 //                    premium — cheksiz; bepul — bugun shu tur uchun claim_free_session olingan
 //                    bo'lsa, ko'pi bilan 3 ta to'plam (consume_free_sample).
@@ -40,6 +41,8 @@ const FREE_KINDS = new Set(["practice", "topic", "exam"]);
 const FREE_POOL_PER_TOPIC = Math.max(0, Math.floor(Number(Deno.env.get("FREE_POOL_PER_TOPIC") ?? "12") || 0));
 // Tuzni o'zgartirish bepul to'plamni almashtiradi (= ko'proq savol oshkor bo'ladi) — kamdan-kam o'zgartiring
 const FREE_POOL_SALT = Deno.env.get("FREE_POOL_SALT") ?? "v1";
+// Sinov davomida ochiladigan variant / mavzular soni (har biri alohida)
+const TRIAL_MAX = Math.max(0, Math.floor(Number(Deno.env.get("TRIAL_MAX_ITEMS") ?? "5") || 0));
 
 // files.json: { "m:31": [[bankIndeks, task_info?], ...] } — asl fayl tartibi saqlanadi
 const files = fileIndex as unknown as Record<string, [number, unknown?][]>;
@@ -167,24 +170,34 @@ Deno.serve(async (req) => {
     const action = body?.action;
 
     // ── 2. Premium holati (server vaqti, yagona ta'rif) ────────────────
-    const premium = (await accessState(user.id)).is_premium;
+    // Sinov (active_trial) to'liq premium EMAS: butun baza bir necha sinov hisobi bilan ko'chirilmasin.
+    const st = await accessState(user.id);
+    const trial = st.state === "active_trial";
+    const premium = st.is_premium && !trial;
 
-    // ── 3. Butun fayl: faqat premium ───────────────────────────────────
+    // ── 3. Butun fayl: premium; sinovda — limit ichida ─────────────────
     if (action === "file") {
       const id = String(body.file ?? "");
       if (!hasFile(id)) return jsonResponse(req, { error: "not_found" }, 404);
-      if (!premium) return jsonResponse(req, { error: "premium_required" }, 403);
+      if (!premium) {
+        const kind = id.startsWith("v:") ? "variant" : id.startsWith("m:") && id !== "m:31" ? "topic" : null;
+        if (!trial) return jsonResponse(req, { error: "premium_required" }, 403);
+        if (!kind) return jsonResponse(req, { error: "trial_limit", kind: "other" }, 403);
+        const { data: ok, error } = await sb.rpc("consume_trial_item", { p_uid: user.id, p_kind: kind, p_item: id, p_max: TRIAL_MAX });
+        if (error) throw error;
+        if (!ok) return jsonResponse(req, { error: "trial_limit", kind }, 403);
+      }
       const items = (await loadFile(id)) ?? [];
       await recordServed(user.id, items);
       return jsonResponse(req, { ok: true, items: items.map((i) => i.raw) });
     }
 
-    // ── 4. Tasodifiy to'plam: premium yoki bugungi bepul limit ─────────
+    // ── 4. Tasodifiy to'plam: premium; sinov — bepul to'plamdan, kunlik limitsiz; bepul — bugungi limit ──
     if (action === "sample") {
       const id = topicFileId(String(body.source ?? ""));
       if (!id) return jsonResponse(req, { error: "not_found" }, 404);
       const n = Math.min(Math.max(Math.floor(Number(body.n)) || 20, 1), premium ? MAX_SAMPLE_PREMIUM : MAX_SAMPLE_FREE);
-      if (!premium) {
+      if (!premium && !trial) {
         const kind = String(body.kind ?? "");
         if (!FREE_KINDS.has(kind)) return jsonResponse(req, { error: "premium_required" }, 403);
         const { data: allowed, error } = await sb.rpc("consume_free_sample", { p_uid: user.id, p_kind: kind });
@@ -193,7 +206,7 @@ Deno.serve(async (req) => {
       }
       const pool = id === "all" ? await loadAll() : ((await loadFile(id)) ?? []);
       const picked = sample(premium ? pool : pool.filter((it) => !!it.key && freeKeys.has(it.key)), n);
-      if (picked.length === 0) return jsonResponse(req, { error: "premium_required" }, 403);
+      if (picked.length === 0) return jsonResponse(req, trial ? { error: "trial_limit", kind: "other" } : { error: "premium_required" }, 403);
       await recordServed(user.id, picked);
       return jsonResponse(req, { ok: true, items: picked.map((i) => i.raw) });
     }

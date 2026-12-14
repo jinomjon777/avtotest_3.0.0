@@ -1,10 +1,12 @@
 import { Link } from "react-router-dom";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useAuth } from "@/contexts/AuthContext";
+import { useAccessState } from "@/hooks/useAccessState";
+import { UpsellCard } from "@/components/growth/UpsellCard";
 import { useLearnT } from "@/hooks/useLearnT";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { CheckCircle, XCircle, Clock, Trophy, RotateCcw, Home } from "lucide-react";
+import { CheckCircle, XCircle, Clock, Trophy, RotateCcw, Home, UserPlus } from "lucide-react";
 
 interface TestResultsProps {
   totalQuestions: number;
@@ -22,6 +24,7 @@ export const TestResults = ({
   const { t } = useLanguage();
   const { user } = useAuth();
   const tl = useLearnT();
+  const { isPremium, state, loading } = useAccessState();
   const score = Math.round((correctAnswers / totalQuestions) * 100);
   const passed = score >= 90;
 
@@ -114,6 +117,20 @@ export const TestResults = ({
               <Link to="/zaif-mavzular">{tl("practice.weakTopics")}</Link>
             </Button>
           </div>
+        )}
+        {/* Mehmon: natija saqlanmaydi — ro'yxatdan o'tishga undash */}
+        {!user && (
+          <div className="mt-6 p-5 rounded-2xl border border-primary/30 bg-primary/5 text-center">
+            <div className="font-semibold text-foreground">{tl("result.guest.title")}</div>
+            <p className="text-sm text-muted-foreground mt-1 mb-4">{tl("result.guest.text")}</p>
+            <Button asChild className="h-12 rounded-xl w-full">
+              <Link to="/auth"><UserPlus className="w-4 h-4 mr-2" />{tl("result.guest.cta")}</Link>
+            </Button>
+          </div>
+        )}
+        {/* Bepul foydalanuvchi: xatolar tahlili va to'liq baza — Premiumda */}
+        {user && !loading && !isPremium && (
+          <UpsellCard reason={state === "expired_trial" ? "trialEnded" : "result"} className="mt-6" />
         )}
       </Card>
     </div>

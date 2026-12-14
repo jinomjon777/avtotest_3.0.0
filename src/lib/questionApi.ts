@@ -2,6 +2,7 @@
 // Ular public/ papkasida yo'q: to'g'ridan-to'g'ri URL bilan yuklab bo'lmaydi.
 import { callEdge, EdgeError } from "./edge";
 import type { RawQuestion } from "./questionFormat";
+import { emitPremiumWall, fileKind } from "./premiumWall";
 
 export type QuestionApiError =
   | "premium_required" | "daily_limit" | "not_authenticated" | "not_found"
@@ -19,6 +20,11 @@ async function call<T>(body: Record<string, unknown>): Promise<T> {
   try {
     return await callEdge<T>("get-questions", body);
   } catch (e) {
+    // Sinov limiti: komponentlar uchun "premium_required", ustiga butun ilova bo'ylab Premium oynasi
+    if (e instanceof EdgeError && e.code === "trial_limit") {
+      emitPremiumWall(body.action === "file" ? fileKind(String(body.file ?? "")) : "other");
+      throw new QuestionAccessError("premium_required");
+    }
     const code = e instanceof EdgeError && KNOWN.has(e.code as QuestionApiError) ? (e.code as QuestionApiError) : "error";
     throw new QuestionAccessError(code);
   }
@@ -28,7 +34,7 @@ type RawItem = RawQuestion;
 
 const fileCache = new Map<string, Promise<RawItem[]>>();
 
-/** Butun fayl ("m:12", "v:v5"). Faqat premium; sessiya davomida keshlanadi. */
+/** Butun fayl ("m:12", "v:v5"). Premium (sinovda — 5 variant / 5 mavzu); sessiya davomida keshlanadi. */
 export function fetchQuestionFile(id: string): Promise<RawItem[]> {
   let p = fileCache.get(id);
   if (!p) {

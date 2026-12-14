@@ -23,6 +23,8 @@ const BUCKET = Deno.env.get("R2_BUCKET") ?? "";
 const LEGACY_BASE = (Deno.env.get("LEGACY_VIDEO_BASE_URL") ?? "").replace(/\/$/, "");
 // Bitta foydalanuvchi soatiga shuncha havola oladi (209 ta videoni ketma-ket yuklab olishga qarshi)
 const URLS_PER_HOUR = Math.max(1, Number(Deno.env.get("VIDEO_URLS_PER_HOUR") ?? "40") || 40);
+// 24 soatlik sinovda ochiladigan turli videolar soni
+const TRIAL_MAX = Math.max(0, Math.floor(Number(Deno.env.get("TRIAL_MAX_ITEMS") ?? "5") || 0));
 const TTL = Math.min(Math.max(Number(Deno.env.get("VIDEO_URL_TTL") ?? "10800"), 300), 43200);
 
 const r2 = ACCOUNT && ACCESS_KEY && SECRET_KEY && BUCKET
@@ -57,7 +59,13 @@ Deno.serve(async (req) => {
     const key = typeof body.key === "string" ? body.key.normalize("NFC") : "";
     if (!KEY_RE.test(key) || key.includes("..")) return jsonResponse(req, { error: "bad_key" }, 400);
 
-    if (!(await accessState(user.id)).is_premium) return jsonResponse(req, { error: "premium_required" }, 403);
+    const st = await accessState(user.id);
+    if (!st.is_premium) return jsonResponse(req, { error: "premium_required" }, 403);
+    if (st.state === "active_trial") {
+      const { data: ok, error } = await adminClient().rpc("consume_trial_item", { p_uid: user.id, p_kind: "video", p_item: key, p_max: TRIAL_MAX });
+      if (error) throw error;
+      if (!ok) return jsonResponse(req, { error: "trial_limit", kind: "video" }, 403);
+    }
     if (!(await rateLimit(user.id, "video_url", URLS_PER_HOUR, 60))) return jsonResponse(req, { error: "rate_limited" }, 429);
 
     if (r2) {

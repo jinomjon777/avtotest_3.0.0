@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAccessState } from "@/hooks/useAccessState";
 import { useNavigate } from "react-router-dom";
-import { Bookmark, ChevronRight, Crown, ListX, Settings2, TrendingDown } from "lucide-react";
+import { Bookmark, ChevronRight, Crown, ListX, RotateCcw, Send, Settings2, TrendingDown } from "lucide-react";
 import { SEO } from "@/components/SEO";
 import { MainLayout } from "@/components/layout/MainLayout";
 import { Button } from "@/components/ui/button";
@@ -11,12 +11,13 @@ import { MeterBar } from "@/components/ui/meter-bar";
 import { InstallPrompt } from "@/components/InstallPrompt";
 import { StreakCard } from "@/components/learn/StreakCard";
 import { DailyPlanCard } from "@/components/learn/DailyPlanCard";
+import { UpsellCard } from "@/components/growth/UpsellCard";
 import { ProgressRing } from "@/components/ui/progress-ring";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import {
-  isSetupMissing, useDashboardStats, useMistakeCount, useRecentActivity, useSaveGoals, useWeakTopics,
+  isSetupMissing, useDailyPlan, useDashboardStats, useMistakeCount, useRecentActivity, useSaveGoals, useWeakTopics,
 } from "@/hooks/useLearning";
 import { useLearnT } from "@/hooks/useLearnT";
 import { EXAM_VARIANT, formatDuration, PRACTICE_VARIANT, toneFor, toneText } from "@/lib/learnTheme";
@@ -27,7 +28,7 @@ const LANG = { "uz-lat": "uz_lat", uz: "uz_cyr", ru: "ru" } as const;
 
 export default function Dashboard() {
   const { user, profile, isLoading } = useAuth();
-  const { isPremium } = useAccessState();
+  const { isPremium, state: accessState, loading: accessLoading } = useAccessState();
   const { language } = useLanguage();
   const tl = useLearnT();
   const nav = useNavigate();
@@ -38,6 +39,7 @@ export default function Dashboard() {
   const weak = useWeakTopics();
   const mistakes = useMistakeCount();
   const saveGoals = useSaveGoals();
+  const plan = useDailyPlan();
 
   const [editing, setEditing] = useState(false);
   const [examDate, setExamDate] = useState("");
@@ -73,6 +75,11 @@ export default function Dashboard() {
     : s.days_to_exam === 0 ? tl("dash.examToday") : tl("dash.examPassed");
 
   const days = activity.data ?? [];
+  const mistakeCount = mistakes.data ?? 0;
+  // Imtihon yaqin (2 hafta ichida) — bepul foydalanuvchiga eng kuchli sotuv payti
+  const examSoon = !isPremium && s?.days_to_exam != null && s.days_to_exam >= 0 && s.days_to_exam <= 14;
+  // Eslatma hali sozlanmagan — Telegram orqali har kuni qaytarish
+  const needsReminder = !!plan.data && !plan.data.reminder?.enabled && !plan.data.telegram_linked;
 
   return (
     <MainLayout>
@@ -114,6 +121,24 @@ export default function Dashboard() {
               </div>
             </Card>
 
+            {/* Xatolarni takrorlash — qaytib kelishning eng foydali sababi */}
+            {mistakeCount > 0 && (
+              <button className="block w-full text-left" onClick={() => nav("/mashq?mode=mistakes")}>
+                <Card className="p-4 border-orange-500/40 bg-orange-500/10 flex items-center gap-3 hover:border-orange-500/70 transition-colors">
+                  <div className="w-10 h-10 rounded-xl bg-orange-500/15 flex items-center justify-center shrink-0">
+                    <RotateCcw className="w-5 h-5 text-orange-600" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="font-semibold text-foreground">{tl("nudge.mistakes.title", { n: mistakeCount })}</div>
+                    <div className="text-xs text-muted-foreground">{tl("nudge.mistakes.text")}</div>
+                  </div>
+                  <ChevronRight className="w-5 h-5 text-orange-600 shrink-0" />
+                </Card>
+              </button>
+            )}
+
+            {examSoon && <UpsellCard reason="exam" />}
+
             {/* Maqsad: imtihon sanasi + kunlik maqsad */}
             <Card className="p-4 border-border">
               <div className="flex items-center justify-between mb-3">
@@ -138,9 +163,21 @@ export default function Dashboard() {
               )}
             </Card>
 
-            {/* Streak */}
             {/* Kunlik reja (eslatma vaqtidan 5 ta test) */}
             <DailyPlanCard />
+
+            {needsReminder && (
+              <Card className="p-4 border-sky-500/40 bg-sky-500/10 flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-sky-500/15 flex items-center justify-center shrink-0">
+                  <Send className="w-5 h-5 text-sky-600" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="font-semibold text-foreground">{tl("nudge.reminder.title")}</div>
+                  <div className="text-xs text-muted-foreground">{tl("nudge.reminder.text")}</div>
+                </div>
+                <Button size="sm" className="rounded-lg shrink-0" onClick={() => nav("/kunlik-reja")}>{tl("nudge.reminder.cta")}</Button>
+              </Card>
+            )}
 
             {s && <StreakCard stats={s} days={days} />}
 
@@ -231,7 +268,8 @@ export default function Dashboard() {
 
         <InstallPrompt />
 
-        {!isPremium && (
+        {!accessLoading && accessState === "expired_trial" && !examSoon && <UpsellCard reason="trialEnded" />}
+        {!accessLoading && !isPremium && accessState !== "expired_trial" && !examSoon && (
           <Card className="p-4 border-primary/30 bg-primary/5 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <Crown className="w-5 h-5 text-primary shrink-0" />

@@ -8,6 +8,7 @@ import { ThemeProvider } from "@/contexts/ThemeContext";
 import { lazy, Suspense, Component, ReactNode } from "react";
 import Home from "./pages/Home";
 import { DeviceLimitGate } from "@/components/account/DeviceLimitGate";
+import { TrialStarter } from "@/components/growth/TrialStarter";
 
 interface EBState { hasError: boolean; }
 class ErrorBoundary extends Component<{ children: ReactNode }, EBState> {
@@ -90,6 +91,7 @@ const App = () => (
             <TooltipProvider>
               <Toaster />
               <DeviceLimitGate />
+              <TrialStarter />
               <Suspense fallback={
                 <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                   <div style={{ width: '40px', height: '40px', border: '3px solid #e5e7eb', borderTopColor: '#7C6FFF', borderRadius: '50%', animation: 'spin 0.6s linear infinite' }} />

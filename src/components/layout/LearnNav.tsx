@@ -1,7 +1,8 @@
 import { Link, useLocation } from "react-router-dom";
-import { AlarmClock, LayoutDashboard, ListX, TrendingDown } from "lucide-react";
+import { AlarmClock, Flame, LayoutDashboard, ListX, TrendingDown } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLearnT } from "@/hooks/useLearnT";
+import { useDashboardStats } from "@/hooks/useLearning";
 import { cn } from "@/lib/utils";
 
 /**
@@ -13,7 +14,9 @@ export function LearnNav({ className }: { className?: string }) {
   const { user } = useAuth();
   const tl = useLearnT();
   const { pathname } = useLocation();
+  const { data: stats } = useDashboardStats();
   if (!user) return null;
+  const streak = stats?.current_streak ?? 0;
 
   const items = [
     { path: "/dashboard",     icon: LayoutDashboard, label: tl("dash.title") },
@@ -41,6 +44,16 @@ export function LearnNav({ className }: { className?: string }) {
           </Link>
         );
       })}
+      {streak > 0 && (
+        <Link
+          to="/dashboard"
+          title={tl("streak.chipHint")}
+          className="flex items-center gap-1 px-2.5 h-8 rounded-lg text-sm font-bold whitespace-nowrap text-orange-600 bg-orange-500/10 hover:bg-orange-500/15 transition-colors"
+        >
+          <Flame className="w-4 h-4 flex-shrink-0" />
+          {streak}
+        </Link>
+      )}
     </nav>
   );
 }
