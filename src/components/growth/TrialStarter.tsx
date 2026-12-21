@@ -45,7 +45,9 @@ export function TrialStarter() {
     void (async () => {
       try {
         const r = await rpc<{ ok: boolean; error?: string }>("start_trial");
-        markTried(uid);
+        // Faqat yakuniy natijada belgilaymiz: no_profile / email_not_confirmed kabi
+        // vaqtinchalik xatolarda keyingi kirishda yana urinadi.
+        if (r?.ok || r?.error === "not_eligible") markTried(uid);
         if (r?.ok) {
           await access.refresh();
           void qc.invalidateQueries({ queryKey: ["learn"] });
